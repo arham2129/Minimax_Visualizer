@@ -69,16 +69,17 @@ class MinimaxGUI:
     def get_tree_depth(self):
         try:
             depth = int(self.depth_entry.get())
-            if depth < 1:
+            if not 1 <= depth <= 8:
                 raise ValueError
             return depth
         except ValueError:
-            messagebox.showerror("INPUT ERROR", "PLEASE ENTER A VALID POSITIVE INTEGER FOR DEPTH.")
+            messagebox.showerror("INPUT ERROR", "PLEASE ENTER A DEPTH FROM 1 TO 8 (UP TO 256 LEAVES).")
             return None
 
     def get_leaf_values(self, depth):
         num_leaves = 2 ** depth
         self.leaf_window = tk.Toplevel(self.master)
+        self.leaf_window.grab_set()
         self.leaf_window.title("ENTER LEAF NODES")
         self.leaf_window.geometry("400x600")
         self.leaf_window.configure(bg="#f0f0f0")
@@ -101,7 +102,7 @@ class MinimaxGUI:
 
         submit_button = tk.Button(scrollable_frame, text="Submit", command=self.collect_leaf_values, font=self.button_font,bg="#FFA500", fg="white", relief="flat", activebackground="#FF8C00", cursor="hand2")
         submit_button.pack(pady=20)
-        self.depth = depth
+        self.pending_depth = depth
 
     def create_leaf_entry(self, frame, index):
         label = tk.Label(frame, text="Value for Leaf " + str(index + 1) + ":", font=self.body_font, bg="#f0f0f0", fg="#333333")
@@ -116,11 +117,13 @@ class MinimaxGUI:
     def collect_leaf_values(self):
         if self.validate_leaf_values():
             self.leaf_window.destroy()
+            self.cancel_highlight()
+            self.depth = self.pending_depth
             self.tree = self.build_tree(self.leaf_values, self.depth)
             self.optimal_path = []  
             self.alpha_beta_path = []  
             self.visualize_tree(self.tree, self.depth)
-            self.master.after(2500, self.highlight_optimal_path)
+            self.highlight_job = self.master.after(2500, self.highlight_optimal_path)
 
     def validate_leaf_values(self):
         try:
@@ -154,6 +157,7 @@ class MinimaxGUI:
         if depth == 0 or node.is_leaf():
             return node.value
 
+        node.is_max_node = is_maximizing
         if is_maximizing:
             return self.maximize_value(node, depth)
         else:
@@ -167,7 +171,7 @@ class MinimaxGUI:
                 best_value = value
                 best_child = child
         node.value = best_value
-        self.optimal_path.append((node, best_child))
+        node.best_child = best_child
         return best_value
 
     def minimize_value(self, node, depth):
@@ -178,10 +182,16 @@ class MinimaxGUI:
                 best_value = value
                 best_child = child
         node.value = best_value
-        self.optimal_path.append((node, best_child))
+        node.best_child = best_child
         return best_value
 
+    def cancel_highlight(self):
+        if getattr(self, "highlight_job", None) is not None:
+            self.master.after_cancel(self.highlight_job)
+            self.highlight_job = None
+
     def alpha_beta_pruning(self):
+        self.cancel_highlight()
         self.alpha_beta_path = []
         if self.tree:
             self.alpha_beta(self.tree, self.depth, -float('inf'), float('inf'), True)
@@ -200,20 +210,21 @@ class MinimaxGUI:
 
     def maximize_alpha_beta(self, node, depth, alpha, beta):
         best_value = -float('inf')
-        for child in node.children:
+        for index, child in enumerate(node.children):
             value = self.alpha_beta(child, depth - 1, alpha, beta, False)
             best_value = max(best_value, value)
             alpha = max(alpha, value)
-            if alpha >= beta:
-                self.alpha_beta_path.append((node, child, "pruned"))
-                break
             self.alpha_beta_path.append((node, child, "kept"))
+            if alpha >= beta:
+                for skipped in node.children[index + 1:]:
+                    self.alpha_beta_path.append((node, skipped, "pruned"))
+                break
         node.value = best_value
         return best_value
 
     def minimize_alpha_beta(self, node, depth, alpha, beta):
         best_value = float('inf')
-        for child in node.children:
+        for index, child in enumerate(node.children):
             value = self.alpha_beta(child, depth - 1, alpha, beta, True)
             best_value = min(best_value, value)
             beta = min(beta, value)
@@ -274,7 +285,12 @@ class MinimaxGUI:
                 self.canvas.create_line(parent.x, parent.y, child.x, child.y, fill="green", width=2)
 
     def highlight_optimal_path(self):
-        self.minimax(self.tree, self.depth, self.tree.is_max_node)
+        self.highlight_job = None
+        self.optimal_path = []
+        node = self.tree
+        while not node.is_leaf():
+            self.optimal_path.append((node, node.best_child))
+            node = node.best_child
         path_color = "#FF5733"
 
         for parent, child in self.optimal_path:
