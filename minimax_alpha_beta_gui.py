@@ -69,11 +69,11 @@ class MinimaxGUI:
     def get_tree_depth(self):
         try:
             depth = int(self.depth_entry.get())
-            if depth < 1:
+            if not 1 <= depth <= 8:
                 raise ValueError
             return depth
         except ValueError:
-            messagebox.showerror("INPUT ERROR", "PLEASE ENTER A VALID POSITIVE INTEGER FOR DEPTH.")
+            messagebox.showerror("INPUT ERROR", "PLEASE ENTER A DEPTH FROM 1 TO 8 (UP TO 256 LEAVES).")
             return None
 
     def get_leaf_values(self, depth):
